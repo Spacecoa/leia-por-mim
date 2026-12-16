@@ -8,4 +8,6 @@ httpx
 pydantic
 python-docx
 paddleocr
+pymupdf
+Pillow
 # whisper.cpp roda como binário separado; usar whispercpp binding ou subprocess

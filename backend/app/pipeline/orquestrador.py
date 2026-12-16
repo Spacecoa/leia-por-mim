@@ -1,18 +1,97 @@
 """Orquestra o fluxo: entrada WhatsApp -> OCR/áudio -> extração -> RAG -> resposta."""
+import os
+import tempfile
+
 from app.pipeline import ocr, extracao, rag, explicacao
+from app import whatsapp
+
+SAUDACAO = (
+    "Olá! Eu sou o Leia por Mim. Me envie uma FOTO ou PDF da carta do INSS "
+    "que eu explico em linguagem simples, digo o prazo e o que você pode fazer. "
+    "Eu dou informação, não aconselhamento jurídico. "
+    "Ao enviar um documento, você concorda com o processamento dos dados "
+    "(guardamos por até 30 dias e depois apagamos)."
+)
+NAO_CARTA = (
+    "Não consegui identificar uma carta do INSS nesse documento. "
+    "Se for outro assunto, ainda não consigo ajudar — mas estou aprendendo."
+)
 
 
-async def processar_mensagem(evento: dict) -> None:
+def _extrair_mensagem(evento: dict) -> dict | None:
+    """Normaliza o evento messages.upsert da Evolution API."""
+    if evento.get("event") != "messages.upsert":
+        return None
+    dados = evento.get("data", {})
+    chave = dados.get("key", {})
+    if chave.get("fromMe"):
+        return None
+    msg = dados.get("message", {})
+    return {
+        "numero": chave.get("remoteJid", ""),
+        "texto": msg.get("conversation")
+                 or msg.get("extendedTextMessage", {}).get("text"),
+        "imagem_b64": msg.get("imageMessage", {}).get("base64"),
+        "pdf_b64": msg.get("documentMessage", {}).get("base64"),
+        "audio_b64": msg.get("audioMessage", {}).get("base64"),
+    }
+
+
+async def processar_mensagem(evento: dict, deps: dict | None = None) -> dict | None:
     """Fluxo completo de uma mensagem recebida.
 
-    Etapas:
-    1. Identificar tipo de mídia (texto / imagem / áudio / PDF)
-    2. Imagem/PDF -> OCR (PaddleOCR); áudio -> Whisper.cpp
-    3. Classificar: é carta do INSS? qual o tipo de decisão?
-    4. Extrair campos estruturados (JSON)
-    5. Recuperar fundamentos legais (RAG)
-    6. Gerar explicação simples com citações + checagem
-    7. Responder no WhatsApp e oferecer minuta de recurso
+    deps injetável para testes: {enviar, extrair_texto, extrair_campos,
+    recuperar, gerar_explicacao, transcrever}.
+    LGPD: mídia é salva em arquivo temporário e apagada após o OCR.
     """
-    # TODO: implementar etapas 1-7
-    raise NotImplementedError("ver pipeline/ocr.py, extracao.py, rag.py, explicacao.py")
+    deps = deps or {}
+    enviar = deps.get("enviar", whatsapp.enviar_texto)
+
+    msg = _extrair_mensagem(evento)
+    if not msg or not msg["numero"]:
+        return None
+
+    # Texto puro: saudação/instrução (documentos chegam como mídia)
+    if msg["texto"] and not (msg["imagem_b64"] or msg["pdf_b64"]):
+        enviar(msg["numero"], SAUDACAO)
+        return {"acao": "saudacao"}
+
+    caminho = None
+    try:
+        if msg["imagem_b64"]:
+            caminho = whatsapp.salvar_midia_base64(
+                msg["imagem_b64"], tempfile.mktemp(suffix=".jpg"))
+        elif msg["pdf_b64"]:
+            caminho = whatsapp.salvar_midia_base64(
+                msg["pdf_b64"], tempfile.mktemp(suffix=".pdf"))
+        elif msg["audio_b64"]:
+            # TODO: transcrever com Whisper.cpp e tratar como texto
+            enviar(msg["numero"], "Recebi seu áudio! Ainda estou aprendendo a "
+                                  "ouvir — por ora, envie foto ou PDF da carta.")
+            return {"acao": "audio_pendente"}
+        else:
+            return None
+
+        texto_bruto = (deps.get("extrair_texto", ocr.extrair_texto))(caminho)
+        carta = (deps.get("extrair_campos", extracao.extrair_campos))(texto_bruto)
+
+        if not carta.tipo_decisao:
+            enviar(msg["numero"], NAO_CARTA)
+            return {"acao": "nao_identificado"}
+
+        motivo = "; ".join(carta.motivos) or carta.texto_motivo_literal or carta.beneficio or ""
+        trechos = (deps.get("recuperar", rag.recuperar))(motivo)
+        resultado = (deps.get("gerar_explicacao", explicacao.gerar_explicacao))(
+            carta, trechos)
+
+        if resultado["ok"]:
+            enviar(msg["numero"], resultado["texto"])
+            return {"acao": "explicado", "carta": carta.tipo_decisao}
+        enviar(msg["numero"], "Analisei sua carta, mas preciso de uma revisão "
+                              "humana antes de responder. Já avisei a equipe — "
+                              "retornamos em breve.")
+        return {"acao": "revisao_humana",
+                "citacoes_sem_respaldo": resultado["citacoes_sem_respaldo"]}
+    finally:
+        if caminho and os.path.exists(caminho):
+            os.remove(caminho)  # LGPD: não reter mídia após o OCR
