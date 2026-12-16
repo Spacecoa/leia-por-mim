@@ -5,6 +5,7 @@ redis
 psycopg[binary]
 qdrant-client
 httpx
+colosso-core @ git+https://github.com/Spacecoa/colosso-core.git
 pydantic
 python-docx
 paddleocr
