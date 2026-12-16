@@ -56,9 +56,35 @@ def teste_checar_citacoes():
     print("OK  rag: citações com e sem respaldo detectadas")
 
 
+def teste_explicacao():
+    from app.pipeline.explicacao import gerar_explicacao
+    from app.pipeline.extracao import CartaINSS
+    carta = CartaINSS(tipo_decisao="indeferimento", beneficio="BPC/LOAS",
+                      motivos=["renda per capita acima de 1/4 do salário mínimo"],
+                      data_carta="2026-11-15", numero_beneficio="123.456.789-0")
+    trechos = [{"lei": "Lei 8.742/1993", "artigo": "art. 20", "texto": "Art. 20. ...",
+                "data_versao": "2026-12-17", "hash": "abc"}]
+
+    def llm_bom(prompt, texto):
+        return ("O INSS negou seu pedido do BPC. Segundo a Lei 8.742/93, art. 20, "
+                "o benefício é para renda por pessoa de até 1/4 do salário mínimo. "
+                "Você tem 30 dias para contestar.")
+
+    r = gerar_explicacao(carta, trechos, llm=llm_bom)
+    assert r["ok"] and not r["revisao_humana"]
+
+    def llm_alucinado(prompt, texto):
+        return "Pela Lei 9.999/00, art. 1, você sempre ganha."
+
+    r2 = gerar_explicacao(carta, trechos, llm=llm_alucinado)
+    assert not r2["ok"] and r2["revisao_humana"] and "AVISO INTERNO" in r2["texto"]
+    print("OK  explicacao: aprovação e alucinação -> revisão humana")
+
+
 if __name__ == "__main__":
     teste_extracao()
     teste_extracao_json_sujo()
     teste_tipo_invalido()
     teste_checar_citacoes()
+    teste_explicacao()
     print("\nTodos os testes passaram.")
