@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+celery[redis]
+redis
+psycopg[binary]
+qdrant-client
+httpx
+pydantic
+python-docx
+paddleocr
+# whisper.cpp roda como binário separado; usar whispercpp binding ou subprocess
