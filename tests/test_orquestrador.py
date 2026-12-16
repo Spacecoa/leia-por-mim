@@ -77,9 +77,37 @@ def teste_ocr_roteamento(tmpdir="/tmp"):
     print("OK  ocr: PDF com texto não passa pelo OCR")
 
 
+def teste_audio_transcrito():
+    enviadas = []
+    evento = {"event": "messages.upsert",
+              "data": {"key": {"remoteJid": "5511@s.whatsapp.net", "fromMe": False},
+                       "message": {"audioMessage": {"base64": PNG_B64}}}}
+    deps = {"enviar": lambda n, t: enviadas.append(t),
+            "transcrever": lambda c: "recebi uma carta do INSS e não entendi nada"}
+    r = asyncio.run(processar_mensagem(evento, deps))
+    assert r["acao"] == "audio_transcrito"
+    assert "recebi uma carta" in enviadas[0]
+    print("OK  orquestrador: áudio transcrito -> orientação")
+
+
+def teste_worker_enfileira():
+    from app.worker import celery, processar_evento
+    celery.conf.update(task_always_eager=True)
+    # injeta deps não é possível via task; aqui validamos só o despacho
+    enviadas = []
+    evento = {"event": "messages.upsert",
+              "data": {"key": {"remoteJid": "5511@s.whatsapp.net", "fromMe": True},
+                       "message": {}}}
+    r = processar_evento.apply(args=[evento])
+    assert r.successful() and r.result is None  # fromMe -> ignorado
+    print("OK  worker: task Celery executa e ignora mensagem própria")
+
+
 if __name__ == "__main__":
     teste_fluxo_completo()
     teste_saudacao()
     teste_ignora_propria()
     teste_ocr_roteamento()
+    teste_audio_transcrito()
+    teste_worker_enfileira()
     print("\nTodos os testes do orquestrador passaram.")
