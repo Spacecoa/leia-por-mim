@@ -65,10 +65,21 @@ async def processar_mensagem(evento: dict, deps: dict | None = None) -> dict | N
             caminho = whatsapp.salvar_midia_base64(
                 msg["pdf_b64"], tempfile.mktemp(suffix=".pdf"))
         elif msg["audio_b64"]:
-            # TODO: transcrever com Whisper.cpp e tratar como texto
-            enviar(msg["numero"], "Recebi seu áudio! Ainda estou aprendendo a "
-                                  "ouvir — por ora, envie foto ou PDF da carta.")
-            return {"acao": "audio_pendente"}
+            caminho = whatsapp.salvar_midia_base64(
+                msg["audio_b64"], tempfile.mktemp(suffix=".ogg"))
+            transcrever = deps.get("transcrever")
+            if transcrever is None:
+                from app.pipeline.audio import transcrever
+            fala = transcrever(caminho)
+            if not fala:
+                enviar(msg["numero"], "Não consegui entender o áudio. "
+                                      "Pode tentar de novo ou enviar foto da carta?")
+                return {"acao": "audio_ilegivel"}
+            enviar(msg["numero"],
+                   f"Entendi que você disse: \"{fala[:300]}\"\n\n"
+                   "Para eu analisar sua carta do INSS, preciso de uma FOTO ou "
+                   "PDF dela. Pode enviar?")
+            return {"acao": "audio_transcrito", "transcricao": fala}
         else:
             return None
 

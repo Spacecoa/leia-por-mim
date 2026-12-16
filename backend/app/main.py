@@ -1,7 +1,11 @@
-"""Leia por Mim — API principal e webhook do WhatsApp (Evolution API)."""
-import os
+"""Leia por Mim — API principal e webhook do WhatsApp (Evolution API).
+
+O webhook só valida e enfileira no Celery (resposta imediata à Evolution API);
+o processamento pesado acontece no worker.
+"""
 from fastapi import FastAPI, Request
-from app.pipeline.orquestrador import processar_mensagem
+
+from app.worker import processar_evento
 
 app = FastAPI(title="Leia por Mim", version="0.1.0")
 
@@ -13,9 +17,8 @@ def saude():
 
 @app.post("/webhook")
 async def webhook(req: Request):
-    """Recebe eventos da Evolution API (mensagens do WhatsApp)."""
+    """Recebe eventos da Evolution API e enfileira para processamento."""
     evento = await req.json()
-    # TODO: validar tipo de evento, extrair remetente e conteúdo (texto/imagem/áudio)
-    # TODO: enfileirar em Celery em vez de processar síncrono
-    await processar_mensagem(evento)
+    if evento.get("event") == "messages.upsert":
+        processar_evento.delay(evento)
     return {"recebido": True}
