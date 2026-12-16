@@ -5,6 +5,17 @@ import tempfile
 from app.pipeline import ocr, extracao, rag, explicacao
 from app import whatsapp
 
+
+def _auditar_padrao(numero, tipo_entrada, acao, tipo_decisao=None,
+                    citacoes_sem_respaldo=None):
+    """Wrapper tolerante a falha: auditoria nunca derruba o atendimento."""
+    try:
+        from app import auditoria
+        auditoria.registrar(numero, tipo_entrada, acao, tipo_decisao,
+                            citacoes_sem_respaldo)
+    except Exception:
+        pass  # logar em arquivo seria o fallback ideal; nunca bloquear o usuário
+
 SAUDACAO = (
     "Olá! Eu sou o Leia por Mim. Me envie uma FOTO ou PDF da carta do INSS "
     "que eu explico em linguagem simples, digo o prazo e o que você pode fazer. "
@@ -46,6 +57,7 @@ async def processar_mensagem(evento: dict, deps: dict | None = None) -> dict | N
     """
     deps = deps or {}
     enviar = deps.get("enviar", whatsapp.enviar_texto)
+    auditar = deps.get("auditar", _auditar_padrao)
 
     msg = _extrair_mensagem(evento)
     if not msg or not msg["numero"]:
@@ -54,6 +66,7 @@ async def processar_mensagem(evento: dict, deps: dict | None = None) -> dict | N
     # Texto puro: saudação/instrução (documentos chegam como mídia)
     if msg["texto"] and not (msg["imagem_b64"] or msg["pdf_b64"]):
         enviar(msg["numero"], SAUDACAO)
+        auditar(msg["numero"], "texto", "saudacao")
         return {"acao": "saudacao"}
 
     caminho = None
@@ -83,11 +96,13 @@ async def processar_mensagem(evento: dict, deps: dict | None = None) -> dict | N
         else:
             return None
 
+        tipo = "imagem" if msg["imagem_b64"] else "pdf"
         texto_bruto = (deps.get("extrair_texto", ocr.extrair_texto))(caminho)
         carta = (deps.get("extrair_campos", extracao.extrair_campos))(texto_bruto)
 
         if not carta.tipo_decisao:
             enviar(msg["numero"], NAO_CARTA)
+            auditar(msg["numero"], tipo, "nao_identificado")
             return {"acao": "nao_identificado"}
 
         motivo = "; ".join(carta.motivos) or carta.texto_motivo_literal or carta.beneficio or ""
@@ -97,10 +112,13 @@ async def processar_mensagem(evento: dict, deps: dict | None = None) -> dict | N
 
         if resultado["ok"]:
             enviar(msg["numero"], resultado["texto"])
+            auditar(msg["numero"], tipo, "explicado", carta.tipo_decisao)
             return {"acao": "explicado", "carta": carta.tipo_decisao}
         enviar(msg["numero"], "Analisei sua carta, mas preciso de uma revisão "
                               "humana antes de responder. Já avisei a equipe — "
                               "retornamos em breve.")
+        auditar(msg["numero"], tipo, "revisao_humana", carta.tipo_decisao,
+                resultado["citacoes_sem_respaldo"])
         return {"acao": "revisao_humana",
                 "citacoes_sem_respaldo": resultado["citacoes_sem_respaldo"]}
     finally:
