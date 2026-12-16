@@ -45,6 +45,23 @@ def _ocr_imagem(caminho: str) -> str:
     return "\n".join(linhas)
 
 
+def _pdf_escaneado_para_texto(caminho: str, ocr) -> str:
+    """PDF escaneado: renderiza cada página em imagem (pymupdf) e faz OCR."""
+    import fitz
+    textos = []
+    with fitz.open(caminho) as doc:
+        for i, pagina in enumerate(doc):
+            pix = pagina.get_pixmap(dpi=200)
+            tmp = f"{caminho}.pag{i}.png"
+            try:
+                pix.save(tmp)
+                textos.append(ocr(tmp))
+            finally:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+    return "\n".join(t for t in textos if t)
+
+
 def extrair_texto(caminho: str, ocr=None, extrator_pdf=_texto_de_pdf) -> str:
     """Retorna o texto bruto de imagem ou PDF.
 
@@ -56,9 +73,7 @@ def extrair_texto(caminho: str, ocr=None, extrator_pdf=_texto_de_pdf) -> str:
         texto = extrator_pdf(caminho)
         if texto:
             return texto
-        # PDF escaneado: converter páginas em imagem seria aqui (pdf2image);
-        # por ora, OCR direto falha — sinalizar claramente.
-        raise ValueError("PDF sem texto embutido: conversão para imagem pendente")
+        return _pdf_escaneado_para_texto(caminho, ocr)
     if ext in {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff"}:
         tmp = f"{caminho}.prep.png"
         try:
