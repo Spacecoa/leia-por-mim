@@ -1,0 +1,51 @@
+version: "3.9"
+
+services:
+  evolution:
+    image: atendai/evolution-api:latest
+    ports: ["8080:8080"]
+    environment:
+      - AUTHENTICATION_API_KEY=${EVOLUTION_API_KEY}
+      - DATABASE_ENABLED=false
+    volumes:
+      - evolution_instances:/evolution/instances
+
+  redis:
+    image: redis:7-alpine
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=leiapormim
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_models:/root/.ollama
+    # deploy.resources para GPU quando disponível
+
+  backend:
+    build: ./backend
+    ports: ["8000:8000"]
+    env_file: .env
+    depends_on: [redis, postgres, qdrant, ollama]
+
+  worker:
+    build: ./backend
+    command: celery -A app.worker worker --loglevel=info
+    env_file: .env
+    depends_on: [redis, backend]
+
+volumes:
+  evolution_instances:
+  pgdata:
+  qdrant_data:
+  ollama_models:
