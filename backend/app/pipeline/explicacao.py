@@ -1,10 +1,12 @@
 """Geração da explicação em linguagem simples e da minuta de recurso."""
+import os
 from pathlib import Path
 
 from app.pipeline.extracao import CartaINSS, chamar_llm
 from app.pipeline.rag import checar_citacoes
 
-PROMPT_PATH = Path(__file__).resolve().parents[3] / "prompts" / "explicacao.txt"
+PROMPTS_DIR = Path(os.getenv("PROMPTS_DIR", Path(__file__).resolve().parents[3] / "prompts"))
+PROMPT_PATH = PROMPTS_DIR / "explicacao.txt"
 
 AVISO_SEM_RESPOSTA = (
     "\n\n[AVISO INTERNO: uma ou mais citações não foram confirmadas na base legal. "

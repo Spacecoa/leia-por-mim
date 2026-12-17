@@ -6,6 +6,13 @@ from app.pipeline import ocr, extracao, rag, explicacao
 from app import whatsapp
 
 
+def _arquivo_temp(sufixo: str) -> str:
+    """Arquivo temporário seguro (mktemp é obsoleto e inseguro)."""
+    fd, caminho = tempfile.mkstemp(suffix=sufixo)
+    os.close(fd)
+    return caminho
+
+
 def _auditar_padrao(numero, tipo_entrada, acao, tipo_decisao=None,
                     citacoes_sem_respaldo=None):
     """Wrapper tolerante a falha: auditoria nunca derruba o atendimento."""
@@ -73,13 +80,13 @@ async def processar_mensagem(evento: dict, deps: dict | None = None) -> dict | N
     try:
         if msg["imagem_b64"]:
             caminho = whatsapp.salvar_midia_base64(
-                msg["imagem_b64"], tempfile.mktemp(suffix=".jpg"))
+                msg["imagem_b64"], _arquivo_temp(".jpg"))
         elif msg["pdf_b64"]:
             caminho = whatsapp.salvar_midia_base64(
-                msg["pdf_b64"], tempfile.mktemp(suffix=".pdf"))
+                msg["pdf_b64"], _arquivo_temp(".pdf"))
         elif msg["audio_b64"]:
             caminho = whatsapp.salvar_midia_base64(
-                msg["audio_b64"], tempfile.mktemp(suffix=".ogg"))
+                msg["audio_b64"], _arquivo_temp(".ogg"))
             transcrever = deps.get("transcrever")
             if transcrever is None:
                 from app.pipeline.audio import transcrever

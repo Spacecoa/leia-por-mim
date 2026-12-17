@@ -13,7 +13,8 @@ RUN git clone --depth 1 https://github.com/ggml-org/whisper.cpp /opt/whisper \
     && rm -rf build .git
 
 WORKDIR /code
-COPY requirements.txt .
+COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
+COPY backend/ .
+COPY prompts/ /prompts/
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -9,7 +9,8 @@ from pydantic import BaseModel, ValidationError
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 LLM_MODEL = os.getenv("LLM_MODEL", "qwen2.5:14b-instruct-q4_K_M")
-PROMPT_PATH = Path(__file__).resolve().parents[3] / "prompts" / "extracao.txt"
+PROMPTS_DIR = Path(os.getenv("PROMPTS_DIR", Path(__file__).resolve().parents[3] / "prompts"))
+PROMPT_PATH = PROMPTS_DIR / "extracao.txt"
 
 TIPOS_VALIDOS = {"indeferimento", "exigencia", "concessao", "cessacao", "outro"}
 
